@@ -14,6 +14,23 @@ std::vector<int> _Z        = {0, 0,  1, 1, 1, 1, 1,  2, 2, 2, 2, 2, 2, 2,  3, 3,
 std::vector<int> _rotation = {2, 1,  2, 1, 3, 3, 3,  2, 1, 2, 2, 2, 3, 3,  1, 2, 1, 2,  1, 0};
 std::vector<int> _mod      = {4, 4,  4, 4, 4, 4, 4,  4, 4, 4, 4, 4, 4, 4,  4, 4, 4, 4,  4, 4};
 
+KOKKOS_INLINE_FUNCTION int get_rota(int x, int y, int z) {
+    long l = (long)(x * 3129871) ^ (long)z * 116129781L ^ (long)y;
+    l = l * l * 42317861L + l * 11L;
+    l = l >> 16;
+
+    long multiplier = 0x5DEECE66DL;
+    long mask = (1L << 48) - 1;
+
+    long seed = (l ^ multiplier);
+    seed = (seed * multiplier + 11L) & mask;
+    int next = (int)(seed >> (48 - 31));
+
+    int result = (int) ((4 * (long)next) >> 31);
+
+    return result;
+}
+
 KOKKOS_INLINE_FUNCTION void vanillatexture_new(int x, int y, int z, array X, array Y, array Z, array rotation, array mod) {
 
     for (int r = 0; r < rotation.extent(0); r++) {
@@ -23,18 +40,7 @@ KOKKOS_INLINE_FUNCTION void vanillatexture_new(int x, int y, int z, array X, arr
         int localz = z + Z[r];
         int m = mod[r];
 
-        long l = (long)(localx * 3129871) ^ (long)localz * 116129781L ^ (long)localy;
-        l = l * l * 42317861L + l * 11L;
-        l = l >> 16;
-
-        long multiplier = 0x5DEECE66DL;
-        long mask = (1L << 48) - 1;
-
-        long seed = (l ^ multiplier);
-        seed = (seed * multiplier + 11L) & mask;
-        int next = (int)(seed >> (48 - 31));
-
-        int result = (int) ((4 * (long)next) >> 31) % m;
+        int result = get_rota(localx, localy, localz) % m;
 
         if (result != rotation[r]) return;
     }
@@ -49,8 +55,8 @@ int main() {
         int xmax =  100000;
         int ymin =  62;
         int ymax =  63;
-        int zmin = -100000;
-        int zmax =  100000;    
+        int zmin = -1000000;
+        int zmax =  1000000;
 
         long xtotal = xmax - xmin;
         long ytotal = ymax - ymin;
@@ -90,14 +96,14 @@ int main() {
 
         auto t = std::chrono::high_resolution_clock().now();
         // for (int x = xmin; x < xmax; x++) {
-        for (int y = ymin; y < ymax; y++) {
-            Kokkos::parallel_for("compute", policy, KOKKOS_LAMBDA(int x) {
+        Kokkos::parallel_for("compute", policy, KOKKOS_LAMBDA(int x) {
+            for (int y = ymin; y < ymax; y++) {
             x = x + xmin;
                 for (int z = zmin; z < zmax; z++) {
                     vanillatexture_new(x, y, z, X, Y, Z, rotation, mod);
                 }
-            });
-        }
+            }
+        });
 
         Kokkos::fence();
 

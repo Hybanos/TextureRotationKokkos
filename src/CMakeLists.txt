@@ -7,4 +7,4 @@ target_sources(main PRIVATE
 include_directories(../include)
 
 target_link_libraries(main PRIVATE Kokkos::kokkos)
-target_compile_features(main PRIVATE cxx_std_23)
+target_compile_features(main PRIVATE cxx_std_20)

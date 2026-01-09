@@ -1,6 +1,5 @@
 #!/usr/bin/bash
 
-
 build_tool=""
 if [ -f /usr/bin/ninja ]; then
     build_tool="-G Ninja"
@@ -13,8 +12,6 @@ export OMP_PLACES=cores
 
 if [[ $1 == "--cuda" ]]; then
     options="-DKokkos_ENABLE_CUDA=ON"
-    export CC=nvcc
-    export CXX=nvcc
 fi
 
 if [[ $1 == "--hip" ]]; then
@@ -26,4 +23,4 @@ fi
 cmake -B build -DCMAKE_BUILD_TYPE=Release $options $build_tool || exit
 cmake --build build || exit
 
-./build/src/main --kokkos-devices=hip
+./build/src/main
