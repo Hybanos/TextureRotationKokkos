@@ -1,18 +1,29 @@
-#!/usr/bin/sh
+#!/usr/bin/bash
 
-export CC=hipcc
-export CXX=hipcc
 
 build_tool=""
 if [ -f /usr/bin/ninja ]; then
     build_tool="-G Ninja"
 fi
 
-cmake -B build -DCMAKE_BUILD_TYPE=Release -DKokkos_ENABLE_HIP=ON -DKokkos_ENABLE_ROCTHRUST=OFF $build_tool || exit
-cmake --build build || exit
-
+options="-DKokkos_ENABLE_OPENMP=ON"
 export OMP_NUM_THREADS=$(lscpu -p | egrep -v '^#' | sort -u -t, -k 2,4 | wc -l)
 export OMP_PROC_BIND=true
 export OMP_PLACES=cores
+
+if [[ $1 == "--cuda" ]]; then
+    options="-DKokkos_ENABLE_CUDA=ON"
+    export CC=nvcc
+    export CXX=nvcc
+fi
+
+if [[ $1 == "--hip" ]]; then
+    options="-DKokkos_ENABLE_HIP=ON -DKokkos_ENABLE_ROCTHRUST=OFF"
+    export CC=hipcc
+    export CXX=hipcc
+fi
+
+cmake -B build -DCMAKE_BUILD_TYPE=Release $options $build_tool || exit
+cmake --build build || exit
 
 ./build/src/main --kokkos-devices=hip
