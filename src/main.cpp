@@ -4,6 +4,8 @@
 #include <chrono>
 #include <stdio.h>
 
+#define BLOCKS_PER_THREAD (1 << 5) 
+
 using execspace = Kokkos::DefaultExecutionSpace;
 using array = Kokkos::View<int *>;
 using schedule_policy = Kokkos::RangePolicy<execspace, Kokkos::Schedule<Kokkos::Dynamic>>;
@@ -13,6 +15,11 @@ std::vector<int> _Y        = {0, 0,  0, 0, 0, 0, 0,  0, 0, 0, 0, 0, 0, 0,  0, 0,
 std::vector<int> _Z        = {0, 0,  1, 1, 1, 1, 1,  2, 2, 2, 2, 2, 2, 2,  3, 3, 3, 3,  4, 4};
 std::vector<int> _rotation = {2, 1,  2, 1, 3, 3, 3,  2, 1, 2, 2, 2, 3, 3,  1, 2, 1, 2,  1, 0};
 std::vector<int> _mod      = {4, 4,  4, 4, 4, 4, 4,  4, 4, 4, 4, 4, 4, 4,  4, 4, 4, 4,  4, 4};
+// std::vector<int> _X        = {3, 5};//,  1, 2, 3, 4, 6,  0, 1, 2, 3, 4, 5, 6,  1, 2, 3, 6,  1, 2};
+// std::vector<int> _Y        = {0, 0};//,  0, 0, 0, 0, 0,  0, 0, 0, 0, 0, 0, 0,  0, 0, 0, 0,  0, 0};
+// std::vector<int> _Z        = {0, 0};//,  1, 1, 1, 1, 1,  2, 2, 2, 2, 2, 2, 2,  3, 3, 3, 3,  4, 4};
+// std::vector<int> _rotation = {2, 1};//,  2, 1, 3, 3, 3,  2, 1, 2, 2, 2, 3, 3,  1, 2, 1, 2,  1, 0};
+// std::vector<int> _mod      = {4, 4};//,  4, 4, 4, 4, 4,  4, 4, 4, 4, 4, 4, 4,  4, 4, 4, 4,  4, 4};
 
 KOKKOS_INLINE_FUNCTION int get_rota(int x, int y, int z) {
     long l = (long)(x * 3129871) ^ (long)z * 116129781L ^ (long)y;
@@ -28,35 +35,19 @@ KOKKOS_INLINE_FUNCTION int get_rota(int x, int y, int z) {
 
     int result = (int) ((4 * (long)next) >> 31);
 
-    return result;
-}
-
-KOKKOS_INLINE_FUNCTION void vanillatexture_new(int x, int y, int z, array X, array Y, array Z, array rotation, array mod) {
-
-    for (int r = 0; r < rotation.extent(0); r++) {
-
-        int localx = x + X[r];
-        int localy = y + Y[r];
-        int localz = z + Z[r];
-        int m = mod[r];
-
-        int result = get_rota(localx, localy, localz) % m;
-
-        if (result != rotation[r]) return;
-    }
-    printf("%i %i %i\n", x, y, z);
+    return result % 4;
 }
 
 int main() {
     Kokkos::initialize();
 
     {
-        int xmin = -100000;
-        int xmax =  100000;
+        int xmin = -1 << 18;
+        int xmax =  1 << 18;
         int ymin =  62;
         int ymax =  63;
-        int zmin = -1000000;
-        int zmax =  1000000;
+        int zmin = -1 << 18;
+        int zmax =  1 << 18;
 
         long xtotal = xmax - xmin;
         long ytotal = ymax - ymin;
@@ -94,15 +85,45 @@ int main() {
         schedule_policy policy = schedule_policy(0, xtotal);
         Kokkos::fence();
 
+        auto pol = Kokkos::MDRangePolicy<Kokkos::Rank<2>>({0, 0}, {(xtotal + BLOCKS_PER_THREAD - 1) / BLOCKS_PER_THREAD, (ztotal + BLOCKS_PER_THREAD - 1) / BLOCKS_PER_THREAD});
+
         auto t = std::chrono::high_resolution_clock().now();
         // for (int x = xmin; x < xmax; x++) {
-        Kokkos::parallel_for("compute", policy, KOKKOS_LAMBDA(int x) {
-            for (int y = ymin; y < ymax; y++) {
-            x = x + xmin;
-                for (int z = zmin; z < zmax; z++) {
-                    vanillatexture_new(x, y, z, X, Y, Z, rotation, mod);
+        Kokkos::parallel_for("compute", pol, KOKKOS_LAMBDA(int x, int z) {
+            int xcorner = x * BLOCKS_PER_THREAD + xmin;
+            int ycorner = ymin;
+            int zcorner = z * BLOCKS_PER_THREAD + zmin;
+
+            char data[BLOCKS_PER_THREAD + 6][1][BLOCKS_PER_THREAD + 4];
+
+            for (int xsearch = 0; xsearch < BLOCKS_PER_THREAD + 6; xsearch++) {
+                for (int ysearch = 0; ysearch < ytotal; ysearch++) {
+                    for (int zsearch = 0; zsearch < BLOCKS_PER_THREAD + 4; zsearch++) {
+                        data[xsearch][ysearch][zsearch] = get_rota(xcorner + xsearch, ycorner + ysearch, zcorner + zsearch);
+                        if (xcorner + xsearch == -3564 && zcorner + zsearch == 9795) printf("%d\n", data[xsearch][ysearch][zsearch]);
+                    }
                 }
             }
+            for (int xsearch = 0; xsearch < BLOCKS_PER_THREAD; xsearch++) {
+                for (int ysearch = 0; ysearch < ytotal; ysearch++) {
+                    for (int zsearch = 0; zsearch < BLOCKS_PER_THREAD; zsearch++) {
+                        for (int r = 0; r < rotation.extent(0); r++) {
+
+                            int localx = xsearch + X[r];
+                            int localy = ysearch + Y[r];
+                            int localz = zsearch + Z[r];
+                            int m = mod[r];
+
+                            // printf("%d %d\n",data[xsearch][ysearch][zsearch], rotation[r]);
+                            if (data[localx][localy][localz] % m != rotation[r]) goto haha;
+                        }
+                        printf("%i %i %i\n", xcorner + xsearch , ycorner + ysearch, zcorner + zsearch);
+                        haha:
+                    }
+                }
+            }
+            // printf("%i %i %i\n", xcorner, ycorner, zcorner);
+
         });
 
         Kokkos::fence();
